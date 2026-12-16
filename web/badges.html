@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<title>Live Fire · Printable badges</title>
+<link rel="stylesheet" href="css/base.css">
+<style>
+  html,body{overflow:auto;height:auto}
+  body{background:#e9e6df;color:#111}
+  .bar{position:sticky;top:0;background:#0b0d0e;color:var(--text);padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;z-index:2}
+  .bar b{font-family:var(--display);font-size:28px;letter-spacing:.04em;padding-top:4px}
+  .bar p{font-size:14px;color:var(--text-2);flex:1;min-width:260px;line-height:1.45}
+  .bar label{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .sheet{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm;padding:10mm;max-width:210mm;margin:0 auto}
+  .badge{aspect-ratio:1;border-radius:4mm;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;padding:6mm;color:#fff;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .badge .top{display:flex;justify-content:space-between;font-family:var(--display);font-size:7mm;letter-spacing:.1em;font-weight:600;opacity:.9}
+  .badge .mid{font-family:var(--display);font-weight:600;font-size:34mm;line-height:.8;text-align:center;padding-top:6mm}
+  .badge .bot{font-size:3.6mm;font-weight:700;letter-spacing:.16em;text-transform:uppercase;text-align:center;opacity:.85}
+  .badge.dark{color:#111}
+  .bands{grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+  .band{height:42mm;border-radius:3mm;display:grid;place-items:center;font-family:var(--display);font-size:16mm;font-weight:600;letter-spacing:.12em;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  h2{grid-column:span 2;font-family:var(--display);font-size:9mm;letter-spacing:.06em;margin-top:4mm}
+  @media print{.bar{display:none}body{background:#fff}.sheet{padding:0;gap:6mm}@page{size:A4;margin:10mm}}
+</style>
+</head>
+<body>
+<div class="bar"><b>PRINTABLE BADGES</b><p>Each player wears their colour on the chest <em>and</em> the back (print two). The lobby shows everyone's colour. Matte paper works best: shiny paper reflects light and changes the colour the camera sees. Scan players while they wear their badges.</p><label><input type="checkbox" id="teams"> Team bands only</label><button class="btn primary sm" onclick="print()"><b>Print</b></button></div>
+<div class="sheet" id="sheet"></div>
+<script type="module">
+  import { COLORS, TEAMS } from './js/rules.js';
+  const sheet = document.getElementById('sheet');
+  function render() {
+    const teams = document.getElementById('teams').checked;
+    sheet.innerHTML = '';
+    if (teams) {
+      for (const t of TEAMS) {
+        sheet.insertAdjacentHTML('beforeend', `<h2>${t.name} team: print one per player</h2><div class="bands"><div class="band" style="background:${t.hex}">${t.name.toUpperCase()}</div><div class="band" style="background:${t.hex}">${t.name.toUpperCase()}</div><div class="band" style="background:${t.hex}">${t.name.toUpperCase()}</div><div class="band" style="background:${t.hex}">${t.name.toUpperCase()}</div></div>`);
+      }
+      return;
+    }
+    COLORS.forEach((c, i) => {
+      const dark = ['yellow', 'lime', 'cyan', 'orange'].includes(c.id);
+      for (const side of ['CHEST', 'BACK']) sheet.insertAdjacentHTML('beforeend', `<div class="badge${dark ? ' dark' : ''}" style="background:${c.hex}"><div class="top"><span>LIVE FIRE</span><span>${side}</span></div><div class="mid">${i + 1}</div><div class="bot">${c.name} · player ${i + 1}</div></div>`);
+    });
+  }
+  document.getElementById('teams').onchange = render; render();
+</script>
+</body>
+</html>

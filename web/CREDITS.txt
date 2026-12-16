@@ -1,0 +1,10 @@
+Live Fire - third-party parts
+
+Code
+  three.js r169 - MIT licence (vendor/three.LICENSE.txt)
+  MediaPipe Tasks Vision + Pose Landmarker models - Apache 2.0, Google
+  PeerJS, qrcode.js - MIT licence
+
+Fonts (SIL Open Font License 1.1): Teko, Hind - see fonts/OFL-*.txt
+
+Everything else (weapon models, sounds, artwork) is made in code for this game.

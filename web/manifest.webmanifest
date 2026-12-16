@@ -1,0 +1,11 @@
+{
+  "name": "Live Fire",
+  "short_name": "Live Fire",
+  "description": "Real-world camera combat for 2-8 phones.",
+  "start_url": "play.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0d0e",
+  "theme_color": "#0b0d0e",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

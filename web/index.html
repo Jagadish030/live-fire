@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d0e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<title>Live Fire</title>
+<link rel="stylesheet" href="css/base.css">
+<style>
+  body{overflow:auto;background:radial-gradient(100% 70% at 90% -10%,rgba(255,180,0,.08),transparent 60%),linear-gradient(180deg,#0f1213,#090b0c)}
+  main{max-width:980px;margin:0 auto;padding:calc(28px + var(--safe-t)) 22px 40px;display:flex;flex-direction:column;gap:22px}
+  .mk{display:flex;gap:5px}.mk i{width:26px;height:5px;background:var(--amber);transform:skewX(-30deg)}.mk i:nth-child(2){opacity:.6}.mk i:nth-child(3){opacity:.3}
+  h1{font-family:var(--display);font-weight:600;font-size:clamp(72px,16vw,148px);line-height:.8;letter-spacing:.02em;margin-top:14px}h1 span{color:var(--amber)}
+  .lede{font-size:18px;color:var(--text-2);max-width:620px;line-height:1.5}
+  .go{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .go a{display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:6px;border:1px solid var(--line-2);background:var(--panel)}
+  .go a b{font-family:var(--display);font-size:32px;letter-spacing:.05em;font-weight:600;line-height:1;padding-top:4px}
+  .go a small{color:var(--text-2);font-size:14px;line-height:1.45}
+  .go a.p{background:var(--amber);border-color:var(--amber);color:var(--amber-ink)}.go a.p small{color:rgba(27,19,0,.75)}
+  .need{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .need div{padding:14px 16px;border-top:2px solid var(--line-2)}
+  .need b{font-family:var(--display);font-size:22px;letter-spacing:.06em;color:var(--amber);font-weight:600}
+  .need p{color:var(--text-2);font-size:14px;line-height:1.5;margin-top:4px}
+  @media (max-width:720px){.go,.need{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div><div class="mk"><i></i><i></i><i></i></div><h1>LIVE <span>FIRE</span></h1></div>
+  <p class="lede">A real-world shooter for 2–8 phones. Your camera is the scope, the people you play with are the targets, and anyone who is not playing is never hit.</p>
+  <div class="go">
+    <a class="p" href="play.html"><b>Play</b><small>On each phone, in Chrome. Host a room or join one with its code.</small></a>
+    <a href="tv.html"><b>TV screen</b><small>Live scoreboard, killcams and the map. The TV can also host the room.</small></a>
+    <a href="badges.html"><b>Print badges</b><small>Colour badges for chest and back. Recommended for 5 or more players.</small></a>
+  </div>
+  <div class="need">
+    <div><b>Phones</b><p>Android Chrome works best. The camera, motion sensors and (outdoors) location are used. Nothing is uploaded: tracking runs on the phone.</p></div>
+    <div><b>Space</b><p>A garden, park or beach, or a house with room to move. Clear the area of anything you could trip over.</p></div>
+    <div><b>Safety</b><p>Any player can pause the match. Only point your phone at people who are playing.</p></div>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0d0e">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<title>Live Fire · TV</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/tv.css">
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.min.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><i></i><i></i><i></i><b>LIVE <span>FIRE</span></b></div>
+  <div class="top-mid" id="topMid"></div>
+  <div class="top-r"><span class="net" id="net"></span></div>
+</header>
+
+<!-- start -->
+<section id="start" class="stage">
+  <div class="start">
+    <h1>Put the match <span>on the big screen</span></h1>
+    <p>The TV shows the live scoreboard, kill feed, killcams and the map. Players still fight with their phones.</p>
+    <div class="start-opts">
+      <button class="opt" id="optHost" autofocus><b>Host the room on this TV</b><small>Best indoors on Wi-Fi: the TV runs the match, phones join with the code. The first phone in sets the rules.</small></button>
+      <div class="opt watch"><b>Watch a room</b><small>A phone is already hosting. Type its code.</small><div class="wrow"><input id="watchCode" maxlength="4" placeholder="CODE" autocapitalize="characters" spellcheck="false"><button class="btn primary" id="btnWatch"><b>Watch</b></button></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- lobby -->
+<section id="lobby" class="stage hidden">
+  <div class="lob">
+    <div class="join-card">
+      <small>JOIN ON YOUR PHONE</small>
+      <div class="qr" id="qr"></div>
+      <div class="code" id="code">----</div>
+      <p id="joinUrl"></p>
+    </div>
+    <div class="lob-right">
+      <div class="lob-mode"><small id="lobMode"></small><h2 id="lobModeName"></h2><p id="lobModeDesc"></p><div class="chips" id="lobChips"></div></div>
+      <div class="roster" id="roster"></div>
+      <p class="lob-hint" id="lobHint"></p>
+    </div>
+  </div>
+</section>
+
+<!-- match -->
+<section id="match" class="stage hidden">
+  <div class="m-grid">
+    <div class="m-board" id="mBoard"></div>
+    <div class="m-center">
+      <canvas id="map" class="hidden"></canvas>
+      <div class="m-spot" id="mSpot"></div>
+      <div class="kc-stack" id="kcStack"></div>
+    </div>
+    <div class="m-feed" id="mFeed"></div>
+  </div>
+  <div class="m-banner" id="mBanner"></div>
+  <div class="m-count hidden" id="mCount"><small id="mCountMode"></small><b id="mCountN"></b></div>
+  <div class="m-pause hidden" id="mPause"><b>PAUSED</b><small id="mPauseBy"></small></div>
+</section>
+
+<!-- results -->
+<section id="results" class="stage hidden">
+  <div class="res">
+    <div class="res-top"><small id="rMode"></small><h1 id="rTitle"></h1><p id="rSub"></p></div>
+    <div class="podium" id="podium"></div>
+    <div class="reel" id="reel"></div>
+  </div>
+</section>
+
+<script type="module" src="js/tv.js"></script>
+</body>
+</html>
