@@ -40,6 +40,7 @@ Phones only allow the camera on an **https** page. Drag the `web` folder onto Ne
 - **RELOAD** and **SWAP** (primary / pistol / power weapon).
 - **Grenades** (frag, smoke, flash, EMP) fly at whoever is in your sights.
 - **II** pauses the match for everyone. Use it whenever someone needs to walk through.
+- **Move and resize the buttons:** Settings → *Controls layout*, or *Edit controls* in the pause menu. Drag any control, pinch or use the slider to resize it, and set how see-through the buttons are. Saved on that phone.
 - **Supply drops:** point the camera at the floor to collect. With the map on, walk to the crate first.
 
 ### Modes

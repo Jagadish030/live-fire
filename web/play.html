@@ -90,6 +90,7 @@
       <label class="row"><span><b>Tracking quality</b><small>Long range: more accurate past 20 m, uses more battery</small></span><select id="setQual"><option value="lite">Standard</option><option value="full">Long range</option></select></label>
       <label class="row"><span><b>Left-handed controls</b><small>Swaps FIRE and AIM sides</small></span><input type="checkbox" class="sw" id="setLefty"></label>
       <label class="row"><span><b>Second fire button</b><small>A smaller FIRE on the AIM side</small></span><input type="checkbox" class="sw" id="setFire2"></label>
+      <div class="row"><span><b>Controls layout</b><small>Move and resize every button, set how see-through they are</small></span><button class="btn ghost sm" id="setLayout"><b>Edit</b></button></div>
       <label class="row"><span><b>Performance info</b><small>Tracking speed in the corner</small></span><input type="checkbox" class="sw" id="setFps"></label>
     </div>
   </div>
@@ -169,6 +170,7 @@
   <canvas id="gunCanvas" class="gun"></canvas>
   <canvas id="over" class="over"></canvas>
   <div class="scope hidden" id="scope"><i class="ret"></i></div>
+  <canvas id="fxCanvas" class="fxc"></canvas>
   <div class="fx" id="fxSmoke"></div><div class="fx" id="fxFlash"></div><div class="fx" id="fxEmp"></div>
   <div class="fx" id="fxHurt"></div><div class="fx" id="fxLow"></div>
 
@@ -219,6 +221,7 @@
       <div class="pause-act">
         <button class="btn primary" id="btnResume"><b>Resume</b></button>
         <button class="btn ghost" id="btnScores"><b>Scoreboard</b></button>
+        <button class="btn ghost" id="btnEditHud"><b>Edit controls</b></button>
         <button class="btn ghost hidden" id="btnEnd"><b>End match</b></button>
         <button class="btn ghost" id="btnQuit"><b>Leave</b></button>
       </div>

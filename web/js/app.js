@@ -4,10 +4,11 @@ import { $, $$, h, esc, store, uid, clamp, fmtTime } from './util.js';
 import { WEAPONS, PRIMARIES, MODES, MODE_ORDER, COLORS, TEAMS, CAMOS, CODE_CHARS, modeFits, levelFor, VERSION } from './rules.js';
 import { createHost, createClient, loopback, makeCode } from './net.js';
 import { Engine } from './engine.js';
-import { Vision, sigAverage, sigSpread, simSig } from './vision.js';
+import { Vision, sigAverage, sigSpread, sigSim, simSig } from './vision.js';
 import { Sensors } from './geo.js';
 import * as A from './audio.js';
-import { Combat } from './combat.js';
+import { Combat, NADE_ICON } from './combat.js';
+import { applyLayout, loadLayout, openEditor } from './hudlayout.js';
 
 const Q = new URLSearchParams(location.search);
 const LOCAL = Q.has('local'), SIM = Q.has('sim');
@@ -21,7 +22,7 @@ if (Q.get('name')) prof.name = Q.get('name').slice(0, 14);
 let pid = sessionStorage.getItem('lf.pid'); if (!pid) { pid = uid(10); sessionStorage.setItem('lf.pid', pid); }
 
 export const app = {
-  pid, prof, sets, local: LOCAL, sim: SIM,
+  pid, prof, sets, saveSets: () => saveSets(), local: LOCAL, sim: SIM,
   net: null, engine: null, hostNet: null, isHost: false, code: null,
   room: null, sigs: {}, combat: null, vision: null, sensors: new Sensors(),
   send(m) { this.net && this.net.send(m); },
@@ -82,6 +83,7 @@ function bindSettings() {
   $('#setLefty').onchange = (e) => { sets.lefty = e.target.checked; saveSets(); };
   $('#setFire2').onchange = (e) => { sets.fire2 = e.target.checked; saveSets(); };
   $('#setFps').onchange = (e) => { sets.fps = e.target.checked; saveSets(); };
+  $('#setLayout').onclick = async () => { A.sfxTap(); await goFull(); show('game'); app.editHud(() => show('settings')); };
   A.audioSet(true, sets.vol / 100);
 }
 
@@ -334,12 +336,14 @@ const scan = {
       if (s.err === 'far') { this.prompt(`Step back so ${this.target.name}'s whole body (at least to the knees) is in view.`); return; }
       if (s.err === 'wait') return;
       this.samples.push(s.sig); A.sfxScan();
-      const need = 16, prog = this.samples.length / need;
+      const need = 12, prog = Math.min(1, this.samples.length / need);
       $('#scanProg').style.width = (this.phase === 'front' ? prog * 50 : 50 + prog * 50) + '%';
       this.prompt(this.phase === 'front' ? `Hold steady… scanning ${this.target.name}'s front` : `Hold steady… scanning ${this.target.name}'s back`);
       if (this.samples.length >= need) {
-        if (sigSpread(this.samples) < 0.78) { this.samples = []; this.prompt('The picture kept changing (someone walked in?). Trying again…'); return; }
-        this.views.push(sigAverage(this.samples)); this.samples = [];
+        // drop the odd sample (a hand across the shirt, a shadow) instead of starting over
+        const avg = sigAverage(this.samples), good = this.samples.filter((x) => sigSim(x, avg) >= 0.8);
+        if (good.length < 9 || sigSpread(good) < 0.8) { this.samples = good.length >= 6 ? good : []; this.prompt('The picture kept changing (someone walked in?). Hold steady…'); return; }
+        this.views.push(sigAverage(good)); this.samples = [];
         if (this.phase === 'front') { this.phase = 'back'; A.sfxLocked(); haptic(30); this.prompt(`Now ask ${this.target.name} to turn around.`); this.pauseUntil = t + 1800; this.phase = 'turn'; setTimeout(() => { if (this.phase === 'turn') this.phase = 'back'; }, 1800); }
         else { this.finish(); }
       }
@@ -506,7 +510,13 @@ const armory = {
   },
 };
 
+/** Open the HUD layout editor on the game screen. */
+app.editHud = (done) => {
+  openEditor({ sets, saveSets, nadeIcon: NADE_ICON, onClose: () => { $('#btnFire2').classList.toggle('hidden', !sets.fire2); done && done(); } });
+};
+
 /* --------------------------------------------------------------- start */
+applyLayout(loadLayout());
 bindSettings();
 renderProfile();
 show('home');

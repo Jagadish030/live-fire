@@ -5,8 +5,9 @@ import { WEAPONS, GRENADES, GRENADE_ORDER, MODES, TEAMS, COLORS, DROPS } from '.
 import { GunView } from './gun3d.js';
 import { drawRadar } from './radar.js';
 import * as A from './audio.js';
+import { FX } from './fx.js';
 
-const NADE_ICON = {
+export const NADE_ICON = {
   frag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="14" rx="6" ry="7"/><path d="M9 7h6v-2h-6z M15 6l3-2"/><path d="M8 12h8M8 16h8M12 7v14" opacity=".5"/></svg>',
   smoke: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="7" width="8" height="14" rx="1.5"/><path d="M9 7V5h6v2"/><path d="M5 5c1-2 3-2 4 0M15 4c1-2 3-2 4 0" opacity=".6"/></svg>',
   flash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="8" height="13" rx="1.5"/><path d="M9 8V6h6v2"/><path d="M12 1v3M5 4l2 2M19 4l-2 2" opacity=".7"/></svg>',
@@ -21,6 +22,9 @@ export class Combat {
     this.root = $('#game'); this.view = $('#view');
     this.over = $('#over'); this.og = this.over.getContext('2d');
     this.gun = app.gunView || (app.gunView = new GunView($('#gunCanvas')));
+    this.fx2 = new FX($('#fxCanvas'), this.vision);
+    // my grenade going off over there: heard a moment later, quieter with distance
+    this.fx2.onBoom = (n) => { const d = n.dist || 10; setTimeout(() => { if (n.kind === 'frag') A.sfxBoom(clamp(5 / d, 0.22, 0.8)); else if (n.kind === 'flash') A.sfxBoom(clamp(3 / d, 0.12, 0.4)); else if (n.kind === 'emp') A.sfxEmp(); }, d / 343 * 1000); };
     this.me = null; this.st = null; this.radar = null;
     this.ammo = {}; this.loadout = null; this.wid = null; this.slots = [];
     this.ads = false; this.trig = false; this.trigFresh = false; this.trig2 = false;
@@ -52,12 +56,13 @@ export class Combat {
     this.view.className = 'view';
     for (const id of ['fxSmoke', 'fxFlash', 'fxEmp', 'fxHurt', 'fxLow']) $('#' + id).style.opacity = 0;
     this.root.classList.remove('emp');
+    this.fx2.clear(); this.view.style.translate = '';
   }
   hideOverlays() { for (const id of ['#dead', '#pauseOv', '#board', '#countOv']) $(id).classList.add('hidden'); $('#scope').classList.add('hidden'); $('#dropChip').classList.add('hidden'); }
   resize() {
     const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2);
     this.W = W; this.H = H; this.over.width = W * d; this.over.height = H * d; this.og.setTransform(d, 0, 0, d, 0, 0);
-    this.gun.resize(W, H);
+    this.gun.resize(W, H); this.fx2.resize(W, H);
   }
 
   /* ------------------------------------------------------------ roster */
@@ -193,6 +198,7 @@ export class Combat {
     if (tg.dist > GRENADES[kind].range) { this.note(`OUT OF THROWING RANGE · ${GRENADES[kind].range} M`, 'red', 1.1); A.sfxError(); return; }
     this.app.send({ t: 'nade', kind, target: tg.pid, dist: Math.round(tg.dist * 10) / 10 });
     A.sfxPin(); this.gun.state.swap = 0.9; this.swapUntil = performance.now() / 1000 + 0.5;
+    this.fx2.throw(kind, tg.pid, GRENADES[kind].fuse, performance.now() / 1000, tg.dist);
     this.banner(`${GRENADES[kind].name.toUpperCase()} OUT`, `→ ${this.name(tg.pid)}`);
   }
 
@@ -216,6 +222,7 @@ export class Combat {
     on($('#btnPause'), 'click', () => { A.sfxTap(); this.app.send({ t: 'pause', v: true }); });
     on($('#btnResume'), 'click', () => { A.sfxTap(); this.app.send({ t: 'pause', v: false }); });
     on($('#btnScores'), 'click', () => this.board(true));
+    on($('#btnEditHud'), 'click', () => { A.sfxTap(); this.editing = true; this.trig = this.trig2 = false; $('#pauseOv').classList.add('hidden'); this.app.editHud(() => { this.editing = false; if (this.st) this.onState(this.st); }); });
     on($('#matchBar'), 'click', () => this.board(true));
     on($('#board'), 'click', () => this.board(false));
     on($('#btnEnd'), 'click', () => { if (confirm('End the match now for everyone?')) this.app.send({ t: 'end' }); });
@@ -281,6 +288,9 @@ export class Combat {
     this.gun.setShow(!!(W && W.id !== 'claws') && this.alive && !(this.me && this.me.out));
     this.gun.render(dt, { ads: this.ads && !this.reloading, rate: this.sensors.rate, lum: v.lum, lower });
     this.draw(dt, t);
+    try { this.fx2.frame(dt, t); } catch (err) { this.fx2.clear(); } // an effect must never stop the game
+    const sh = this.fx2.shake; this.view.style.translate = sh > 0.01 ? `${((Math.random() - 0.5) * 18 * sh).toFixed(1)}px ${((Math.random() - 0.5) * 14 * sh).toFixed(1)}px` : '';
+    const smoky = this.fx.smoke > t; if (smoky !== this._smoky) { this._smoky = smoky; this.view.classList.toggle('smoked', smoky); }
     if ((this._hud = (this._hud || 0) + dt) > 0.1) { this._hud = 0; this.hudTick(t); }
   }
 
@@ -466,7 +476,7 @@ export class Combat {
       if (n !== this.lastCount) { this.lastCount = n; if (n > 0) A.sfxCount(false); }
     } else $('#countOv').classList.add('hidden');
     const paused = !!st.paused;
-    $('#pauseOv').classList.toggle('hidden', !paused);
+    $('#pauseOv').classList.toggle('hidden', !paused || !!this.editing);
     if (paused) {
       $('#pauseBy').textContent = `Paused by ${st.paused.name}`;
       const H = this.app.isHost; $('#pLoc').checked = st.loc; $('#pLoc').disabled = !H; $('#pLocHelp').textContent = H ? 'Switch the map on or off for everyone' : 'Only the host can change this';
@@ -507,7 +517,7 @@ export class Combat {
       case 'resume': this.setLoadout(e.loadout, false); break;
       case 'loadout': this.setLoadout(e.loadout, true); break;
       case 'power': if (!e.w) { delete this.ammo.rail; this.setLoadout({ ...this.loadout, power: null }, false); this.banner('RAIL EMPTY', ''); } break;
-      case 'incoming': A.sfxIncoming(); this.banner(`${GRENADES[e.kind].name.toUpperCase()} INCOMING`, `from ${this.name(e.from)}`, 'red', 1.6); this.app.haptic([60, 60, 60]); break;
+      case 'incoming': this.fx2.incoming(e.kind, e.fuse || GRENADES[e.kind].fuse, t); A.sfxIncoming(); this.banner(`${GRENADES[e.kind].name.toUpperCase()} INCOMING`, `from ${this.name(e.from)}`, 'red', 1.6); this.app.haptic([60, 60, 60]); break;
       case 'fx': this.effect(e.kind, e.dur, t); break;
       case 'nadehit': this.banner(`${GRENADES[e.kind].name.toUpperCase()} HIT`, this.name(e.pid)); A.sfxHit('body', false, false); break;
       case 'nadefar': this.note('TOO FAR TO THROW', 'red', 1); break;
@@ -536,6 +546,7 @@ export class Combat {
     const t = performance.now() / 1000;
     $('#fxHurt').style.transition = 'none'; $('#fxHurt').style.opacity = Math.min(1, 0.35 + e.dmg / 60); void $('#fxHurt').offsetWidth; $('#fxHurt').style.transition = ''; $('#fxHurt').style.opacity = 0;
     this.dirs.push({ t, bearing: e.bearing, name: e.from ? this.name(e.from) : null });
+    if (e.w === 'frag') { this.fx2.hit('frag', 0, t); A.sfxBoom(1); A.muffleFor(1.6, 700); this.view.classList.add('blast'); clearTimeout(this._bt); this._bt = setTimeout(() => this.view.classList.remove('blast'), 700); }
     A.sfxHurt(e.dmg > 40); this.app.haptic(e.dmg > 40 ? 120 : 60);
     this.root.classList.remove('shake'); void this.root.offsetWidth; this.root.classList.add('shake');
     if (e.ar === 0 && this.me && this.me.ar > 0) A.sfxArmorBreak();
@@ -569,7 +580,8 @@ export class Combat {
   spawned() { this.alive = true; this.hideDead(); this.bloom = 0; this.climb = 0; if (this.cfg.mode !== 'duel') { this.banner('BACK IN', 'Spawn shield 3 s', 'blue', 1.6); A.sfxCount(false); } }
   effect(kind, dur, t) {
     this.fx[kind] = t + dur;
-    if (kind === 'smoke') { $('#fxSmoke').style.opacity = 1; A.sfxSmoke(); this.banner('SMOKED', 'Move or wait it out', 'red'); }
+    if (kind !== 'flash') this.fx2.hit(kind, dur, t);
+    if (kind === 'smoke') { A.sfxSmoke(); this.banner('SMOKED', 'Move or wait it out', 'red'); }
     if (kind === 'flash') {
       const f = $('#fxFlash'); f.innerHTML = ''; const img = this.vision.snapshot(480); if (img) { const i = new Image(); i.src = img; i.alt = ''; f.append(i); } // burnt-in afterimage
       f.style.transition = 'none'; f.style.opacity = 1; void f.offsetWidth; f.style.transition = `opacity ${dur}s cubic-bezier(.7,0,.9,.4)`; f.style.opacity = 0;

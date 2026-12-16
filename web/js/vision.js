@@ -6,7 +6,7 @@
      hue/brightness histograms of the torso and thighs). Signatures from Player Scan are compared
      against it; only a confident, stable match can be shot. Anyone else is a CIVILIAN.
    - ?sim replaces the camera with drawn figures so the whole game can be tested on a PC. */
-import { clamp, segDist } from './util.js';
+import { clamp, segDist, OneEuro } from './util.js';
 
 const MP = new URL('../vendor/mediapipe/', import.meta.url).href;
 const MODEL = { lite: MP + 'pose_landmarker_lite.task', full: MP + 'pose_landmarker_full.task' };
@@ -29,6 +29,9 @@ export class Vision {
     this.small = document.createElement('canvas'); this.sctx = this.small.getContext('2d', { willReadFrequently: true });
     this.lastSample = 0; this.lastVT = -1; this.busy = false; this.detMs = 0; this.frames = 0; this.fpsT = performance.now();
     this.wb = [1, 1, 1];
+    this.memory = []; // identities of people who just left the picture, to re-tag them instantly
+    this.learned = {}; // pid -> views this phone learned during play (its own camera and light)
+    this.now = 0;
   }
   get vw() { return this.sim ? this.sim.w : this.video.videoWidth || 1280; }
   get vh() { return this.sim ? this.sim.h : this.video.videoHeight || 720; }
@@ -46,7 +49,7 @@ export class Vision {
     const vision = await import(MP + 'vision_bundle.mjs');
     const files = await vision.FilesetResolver.forVisionTasks(MP + 'wasm');
     const opt = (d) => ({ baseOptions: { modelAssetPath: MODEL[quality] || MODEL.lite, delegate: d }, runningMode: 'VIDEO', numPoses: 4,
-      minPoseDetectionConfidence: 0.45, minPosePresenceConfidence: 0.45, minTrackingConfidence: 0.45 });
+      minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4, minTrackingConfidence: 0.4 });
     try { this.lm = await vision.PoseLandmarker.createFromOptions(files, opt('GPU')); }
     catch (e) { this.lm = await vision.PoseLandmarker.createFromOptions(files, opt('CPU')); }
     this.ready = true;
@@ -56,7 +59,16 @@ export class Vision {
   async torch(on) { try { const t = this.stream && this.stream.getVideoTracks()[0]; if (t && t.getCapabilities && t.getCapabilities().torch) { await t.applyConstraints({ advanced: [{ torch: !!on }] }); return true; } } catch (e) { /* not supported */ } return false; }
 
   /** Who can be shot. list: [{ pid, rel: 'enemy'|'ally', views: [sig, ...] }] */
-  setRoster(list, mode, strict) { this.roster = list || []; this.mode = mode || 'scan'; this.strict = STRICT[strict] || STRICT.normal; for (const t of this.tracks) t.score = {}; }
+  setRoster(list, mode, strict) {
+    list = list || [];
+    // the same roster arrives again on every room update: only start over when it really changed
+    const key = (mode || 'scan') + '|' + (strict || 'normal') + '|' + list.map((r) => r.pid + ':' + r.rel + ':' + (r.views ? r.views.length + ':' + (r.views[0] && r.views[0].t ? r.views[0].t.slice(0, 4).join() : '') : 0)).join(';');
+    this.roster = list; this.mode = mode || 'scan'; this.strict = STRICT[strict] || STRICT.normal;
+    if (key === this.rosterKey) return;
+    this.rosterKey = key;
+    for (const t of this.tracks) { t.score = {}; t.n = 0; t.state = 'unknown'; t.pid = null; t.drop = 0; }
+    this.memory = [];
+  }
 
   /* ---------------------------------------------------------- per frame */
   update(t) {
@@ -75,7 +87,7 @@ export class Vision {
     }
     this.frames++;
     if (tm - this.fpsT > 1000) { this.fps = Math.round(this.frames * 1000 / (tm - this.fpsT)); this.frames = 0; this.fpsT = tm; }
-    const sampleNow = tm - this.lastSample > 90;
+    const sampleNow = tm - this.lastSample > 66;
     if (sampleNow && !this.sim) { this.grab(); this.lastSample = tm; }
     const persons = [];
     for (let i = 0; i < poses.length; i++) {
@@ -85,8 +97,33 @@ export class Vision {
       else if (sampleNow) p.sig = this.signature(p);
       persons.push(p);
     }
-    this.associate(persons, tm / 1000);
+    const ts = tm / 1000; this.now = ts;
+    this.associate(persons, ts);
+    // steady hit zones: smooth each person's joints over time (fast moves still pass through)
+    for (let i = 0; i < persons.length; i++) {
+      const p = persons[i], tr = p.track; if (!tr) continue;
+      const q = this.build(this.smooth(tr, p.lm, ts), p.meta);
+      if (!q) continue;
+      for (const k of ['track', 'id', 'state', 'pid', 'conf', 'sig', 'dist']) q[k] = p[k];
+      persons[i] = q; tr.last = q;
+    }
+    // a missed detection (motion blur, recoil shake) must not make a person vanish for a frame:
+    // keep recently seen people for a moment, moved along with their last motion
+    for (const tr of this.tracks) {
+      if (tr.seen === ts || !tr.last) continue;
+      const age = ts - tr.seen; if (age > 0.35) continue;
+      persons.push(shift(tr.last, tr.vx * Math.min(age, 0.15), tr.vy * Math.min(age, 0.15), tr, this));
+    }
     this.persons = persons;
+  }
+  smooth(tr, lm, t) {
+    if (!tr.f) tr.f = [];
+    const out = new Array(lm.length);
+    for (let i = 0; i < lm.length; i++) {
+      const f = tr.f[i] || (tr.f[i] = [new OneEuro(1.6, 6), new OneEuro(1.6, 6)]);
+      out[i] = { x: f[0].filter(lm[i].x, t), y: f[1].filter(lm[i].y, t), visibility: lm[i].visibility };
+    }
+    return out;
   }
 
   /** Landmarks (0..1) -> geometry in video pixels. */
@@ -186,39 +223,99 @@ export class Vision {
   /* --------------------------------------------- tracking + identity */
   associate(persons, t) {
     const used = new Set();
-    for (const p of persons) {
-      let best = null, bd = 1e9;
-      for (const tr of this.tracks) { if (used.has(tr)) continue; const d = Math.hypot(tr.cx - p.cx, tr.cy - p.cy) / Math.max(p.shW, 30); if (d < bd) { bd = d; best = tr; } }
-      if (!best || bd > 2.2) { best = { id: ++this.trackSeq, score: {}, age: 0, born: t, dist: p.dist, state: 'unknown', pid: null }; this.tracks.push(best); }
-      used.add(best);
-      best.cx = p.cx; best.cy = p.cy; best.seen = t; best.age++;
-      best.dist = best.dist * 0.7 + p.dist * 0.3; p.dist = best.dist;
-      p.track = best;
-      if (p.sig) this.scoreTrack(best, p);
-      p.id = best.id; p.state = best.state; p.pid = best.pid; p.conf = best.conf || 0;
+    // closest first, so two people crossing don't swap tracks
+    const pairs = [];
+    for (let i = 0; i < persons.length; i++) for (const tr of this.tracks) {
+      const p = persons[i], dt = Math.min(0.3, t - tr.seen);
+      const px = tr.cx + tr.vx * dt, py = tr.cy + tr.vy * dt;
+      pairs.push({ i, tr, d: Math.hypot(px - p.cx, py - p.cy) / Math.max(p.shW, 30) });
     }
-    this.tracks = this.tracks.filter((tr) => t - tr.seen < 0.6);
+    pairs.sort((a, b) => a.d - b.d);
+    const got = new Map();
+    for (const q of pairs) { if (q.d > 3 || got.has(q.i) || used.has(q.tr)) continue; got.set(q.i, q.tr); used.add(q.tr); }
+    for (let i = 0; i < persons.length; i++) {
+      const p = persons[i];
+      let tr = got.get(i);
+      if (!tr) { tr = { id: ++this.trackSeq, score: {}, n: 0, age: 0, born: t, dist: p.dist, state: 'unknown', pid: null, vx: 0, vy: 0, cx: p.cx, cy: p.cy, seen: t, sigs: [], drop: 0 }; this.tracks.push(tr); }
+      const dt = t - tr.seen;
+      if (dt > 0.25 && tr.pid) tr.drop = Math.max(tr.drop, 1);
+      if (dt > 0 && dt < 0.5 && tr.age) { const k = 0.4; tr.vx = tr.vx * (1 - k) + ((p.cx - tr.cx) / dt) * k; tr.vy = tr.vy * (1 - k) + ((p.cy - tr.cy) / dt) * k; }
+      tr.cx = p.cx; tr.cy = p.cy; tr.seen = t; tr.age++;
+      tr.dist = tr.dist * 0.7 + p.dist * 0.3; p.dist = tr.dist;
+      p.track = tr;
+      if (p.sig) { tr.sig = p.sig; tr.sigT = t; tr.sigs.push(p.sig); if (tr.sigs.length > 10) tr.sigs.shift(); this.scoreTrack(tr, p, t); }
+      p.id = tr.id; p.state = tr.state; p.pid = tr.pid; p.conf = tr.conf || 0;
+    }
+    // forget tracks that left; remember who they were for a few seconds
+    const keep = [];
+    for (const tr of this.tracks) {
+      if (t - tr.seen < 1.2) { keep.push(tr); continue; }
+      if (tr.pid && tr.sigs.length >= 3) this.memory.push({ pid: tr.pid, sig: sigAverage(tr.sigs), t: tr.seen });
+    }
+    this.tracks = keep;
+    this.memory = this.memory.filter((m) => t - m.t < 6).slice(-8);
   }
-  scoreTrack(tr, p) {
+  views(pid, r) { const l = this.learned[pid]; return l && l.length ? r.views.concat(l) : r.views; }
+  scoreTrack(tr, p, t) {
     const S = this.strict;
     if (this.mode === 'open') { // 1v1 without scanning: anyone in the picture is the opponent
       const e = this.roster.find((r) => r.rel === 'enemy');
       tr.state = e ? 'enemy' : 'unknown'; tr.pid = e ? e.pid : null; tr.conf = 1; return;
     }
+    tr.n++;
+    const k = Math.max(0.35, 1 / tr.n); // the first readings count fully, then settle into a running average
+    const base = {};
     for (const r of this.roster) {
       if (!r.views || !r.views.length) continue;
-      let s = 0; for (const v of r.views) s = Math.max(s, sigSim(p.sig, v));
-      const prev = tr.score[r.pid]; tr.score[r.pid] = prev == null ? s : prev * 0.65 + s * 0.35;
+      let s = 0, s0 = 0;
+      for (const v of r.views) s0 = Math.max(s0, sigSim(p.sig, v));
+      s = s0; const l = this.learned[r.pid]; if (l) for (const v of l) s = Math.max(s, sigSim(p.sig, v) - 0.01);
+      base[r.pid] = s0;
+      const prev = tr.score[r.pid]; tr.score[r.pid] = prev == null ? s : prev * (1 - k) + s * k;
     }
     const ranked = this.roster.filter((r) => tr.score[r.pid] != null).map((r) => ({ r, s: tr.score[r.pid] })).sort((a, b) => b.s - a.s);
     const best = ranked[0], second = ranked[1];
-    const bonus = p.phoneUp ? 0.03 : -0.02;
     if (!best) { tr.state = 'civ'; tr.pid = null; tr.conf = 0; return; }
+    const bonus = p.phoneUp ? 0.03 : -0.01;
     const s = best.s + bonus, margin = second ? best.s - second.s : 1;
     tr.conf = s;
-    if (s >= S.match && margin >= S.margin && tr.age >= 3) { tr.state = best.r.rel; tr.pid = best.r.pid; }
-    else if (s < S.civ) { tr.state = 'civ'; tr.pid = null; }
-    else { tr.state = 'unknown'; tr.pid = null; tr.guess = best.r.pid; }
+    // already identified: hold on to it through small dips, so the tag doesn't flicker while you aim
+    if (tr.pid) {
+      const mine = (tr.score[tr.pid] || 0) + bonus, rival = ranked.find((x) => x.r.pid !== tr.pid);
+      // this reading alone: if it clearly isn't them (a different person stepped into the track), let go fast
+      let now = 0; const rr = this.roster.find((x) => x.pid === tr.pid);
+      if (rr && rr.views) for (const v of this.views(tr.pid, rr)) now = Math.max(now, sigSim(p.sig, v));
+      if (now < S.civ - 0.05) tr.drop += 1;
+      const ok = mine >= S.civ + 0.03 && now >= S.civ - 0.05 && !(rival && rival.s > mine + S.margin);
+      if (ok) { tr.drop = 0; const r = this.roster.find((x) => x.pid === tr.pid); if (r) tr.state = r.rel; this.learn(tr, base, ranked, t); return; }
+      if (++tr.drop < 3) return;
+      tr.pid = null; tr.state = 'unknown'; tr.drop = 0;
+    }
+    // someone who stepped out of view a moment ago is recognised straight away
+    if (tr.n <= 4) {
+      for (const m of this.memory) {
+        const r = this.roster.find((x) => x.pid === m.pid); if (!r) continue;
+        if (sigSim(p.sig, m.sig) >= S.match + 0.1 && (tr.score[m.pid] || 0) >= best.s - S.margin) { tr.state = r.rel; tr.pid = r.pid; tr.drop = 0; return; }
+      }
+    }
+    if (s >= S.match && margin >= S.margin && tr.n >= 2) { tr.state = best.r.rel; tr.pid = best.r.pid; tr.drop = 0; tr.since = t; }
+    else if (s < S.civ && tr.n >= 2) { tr.state = 'civ'; tr.pid = null; }
+    else if (tr.state !== 'civ' || s >= S.civ) { tr.state = 'unknown'; tr.pid = null; tr.guess = best.r.pid; }
+  }
+  /** While a player is clearly identified, store how THIS phone sees them (its camera, this light):
+      later sightings then match faster. Only from very clear, unambiguous matches against the scan itself. */
+  learn(tr, base, ranked, t) {
+    const S = this.strict, pid = tr.pid;
+    if (!tr.since) tr.since = t;
+    if (t - tr.since < 0.8 || tr.sigs.length < 6) return;
+    const b0 = base[pid] || 0; let other = 0; for (const k in base) if (k !== pid) other = Math.max(other, base[k]);
+    if (b0 < S.match + 0.02 || b0 - other < S.margin * 1.5) return;
+    const L = this.learned[pid] || (this.learned[pid] = []);
+    if (L.lastT && t - L.lastT < 3) return;
+    const sig = sigAverage(tr.sigs);
+    // never learn a picture that looks more like someone else's scan
+    for (const r of this.roster) if (r.pid !== pid && r.views) for (const v of r.views) if (sigSim(sig, v) > b0 - S.margin) return;
+    L.push(sig); if (L.length > 2) L.shift(); L.lastT = t;
   }
 
   /* ------------------------------------------------------- hit test */
@@ -231,7 +328,7 @@ export class Vision {
   hitTest(x, y, tolPx = 0) {
     let hit = null;
     for (const p of this.persons) {
-      const tol = Math.max(tolPx, p.shW * 0.05);
+      const tol = Math.max(tolPx, p.shW * 0.1);
       let zone = null;
       if (Math.hypot(x - p.head.x, y - p.head.y) <= p.head.r + tol * 0.5) zone = 'head';
       else if (inQuad(x, y, p.torso) || quadDist(x, y, p.torso) <= tol) zone = 'body';
@@ -248,8 +345,9 @@ export class Vision {
     if (big.length > 1 && big[1].shW > big[0].shW * 0.6) return { err: 'many' };
     const p = big[0];
     if (!p.hipsOk) return { err: 'far', p };
-    if (!p.sig) return { err: 'wait', p };
-    return { sig: p.sig, p };
+    const sig = p.sig || (p.track && p.track.sig && this.now - p.track.sigT < 0.25 ? p.track.sig : null);
+    if (!sig) return { err: 'wait', p };
+    return { sig, p };
   }
   /** A small JPEG of what the camera sees right now, for the killcam. */
   snapshot(w = 360, draw) {
@@ -296,6 +394,14 @@ export function sigAverage(list) {
 /** How steady a set of samples is (1 = identical): used to reject a scan that caught two people. */
 export function sigSpread(list) { if (list.length < 2) return 1; const avg = sigAverage(list); return list.reduce((s, x) => s + sigSim(x, avg), 0) / list.length; }
 
+/** A copy of person p moved by (dx,dy) video px: used to keep a person for a moment after a missed detection. */
+function shift(p, dx, dy, tr, v) {
+  const m = (q) => ({ ...q, x: q.x + dx, y: q.y + dy });
+  const lm = p.lm.map((q) => ({ ...q, x: q.x + dx / v.vw, y: q.y + dy / v.vh }));
+  return { ...p, lm, head: { ...p.head, x: p.head.x + dx, y: p.head.y + dy }, torso: p.torso.map(m), limbs: p.limbs.map((s) => ({ ...s, a: m(s.a), b: m(s.b) })),
+    box: { x0: p.box.x0 + dx, x1: p.box.x1 + dx, y0: p.box.y0 + dy, y1: p.box.y1 + dy }, cx: p.cx + dx, cy: p.cy + dy, ls: m(p.ls), rs: m(p.rs), lh: m(p.lh), rh: m(p.rh),
+    sig: null, coast: true, track: tr, id: tr.id, state: tr.state, pid: tr.pid, conf: tr.conf || 0, dist: tr.dist };
+}
 function inQuad(x, y, q) { let inside = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const a = q[i], b = q[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside; } return inside; }
 function quadDist(x, y, q) { let d = 1e9; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; d = Math.min(d, segDist(x, y, a.x, a.y, b.x, b.y)); } return d; }
 
