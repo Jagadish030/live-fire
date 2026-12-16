@@ -19,7 +19,11 @@ Everything runs in the phone's browser (Chrome). Body tracking runs on the phone
 | `web/js/audio.js` | All sound, synthesized live (no sound files). |
 | `tools/serve.js` | Test server for this PC. |
 
-## Put it online (once)
+## Play now
+
+**https://jagadish030.github.io/live-fire/** — open `play.html` on each phone in Chrome, and `tv.html` on the TV. Every push to `main` republishes it (GitHub Pages workflow in `.github/workflows/pages.yml`).
+
+## Put it online somewhere else (optional)
 
 Phones only allow the camera on an **https** page. Drag the `web` folder onto Netlify (*Add new site → Deploy manually*). You get an address like `https://something.netlify.app`.
 
