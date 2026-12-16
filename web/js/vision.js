@@ -8,7 +8,7 @@
    - ?sim replaces the camera with drawn figures so the whole game can be tested on a PC. */
 import { clamp, segDist } from './util.js';
 
-const MP = './vendor/mediapipe/';
+const MP = new URL('../vendor/mediapipe/', import.meta.url).href;
 const MODEL = { lite: MP + 'pose_landmarker_lite.task', full: MP + 'pose_landmarker_full.task' };
 const HFOV = 66; // typical phone main camera, landscape, degrees
 const L = { nose: 0, lEar: 7, rEar: 8, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKn: 25, rKn: 26, lAn: 27, rAn: 28 };
