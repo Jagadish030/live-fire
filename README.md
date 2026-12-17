@@ -15,7 +15,8 @@ Everything runs in the phone's browser (Chrome). Body tracking runs on the phone
 | `web/js/engine.js` | The referee. Runs on the host device and decides damage, kills, respawns, modes, drops and the winner. |
 | `web/js/vision.js` | Camera, body tracking, hit zones, distance and Player Scan identity matching. Also the PC simulator. |
 | `web/js/combat.js` | The fight screen: firing, spread and recoil, grenades, HUD, effects, drops, radar. |
-| `web/js/gun3d.js` | The 3D weapons (modelled in code), recoil, muzzle flash, brass, reloads, sights. |
+| `web/js/gun3d.js` | The 3D weapons, recoil, muzzle flash, brass, reloads, sights. The AR-7 loads a detailed model from `web/models`; the others are built in code. |
+| `tools/blender/` | Blender source files for the detailed weapon models (`ar7.blend`). Export to `web/models` as GLB plus a baked shadow (AO) texture. |
 | `web/js/audio.js` | All sound, synthesized live (no sound files). |
 | `tools/serve.js` | Test server for this PC. |
 

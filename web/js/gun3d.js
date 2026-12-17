@@ -4,6 +4,34 @@
    the real camera picture so the gun sits in the scene instead of glowing on top of it. */
 import * as THREE from '../vendor/three.module.min.js';
 import { CAMOS } from './rules.js';
+import { GLTFLoader } from '../vendor/three-addons/GLTFLoader.js';
+
+/* Detailed weapon models made in Blender (tools/blender): rounded edges, real cut-outs and baked
+   shadows in every crevice. Same measurements as the built-in shapes below, so sights, muzzle flash,
+   brass and reload all line up. Until a file has loaded (or if it fails) the built-in shape is used. */
+const GLB = { ar7: { file: 'ar7.glb', ao: 'ar7_ao.jpg' } };
+const MODEL_DIR = new URL('../models/', import.meta.url).href;
+const glbCache = {};
+function loadGLB(id) {
+  if (glbCache[id]) return glbCache[id];
+  const spec = GLB[id]; if (!spec) return null;
+  glbCache[id] = Promise.all([
+    new GLTFLoader().loadAsync(MODEL_DIR + spec.file),
+    spec.ao ? new THREE.TextureLoader().loadAsync(MODEL_DIR + spec.ao) : Promise.resolve(null),
+  ]).then(([gltf, ao]) => {
+    if (ao) { ao.flipY = false; ao.colorSpace = THREE.NoColorSpace; ao.anisotropy = 4; }
+    const gun = [], mag = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      let a = o, isMag = false; while (a) { if (/mag/i.test(a.name)) isMag = true; a = a.parent; }
+      const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
+      (isMag ? mag : gun).push({ g, m: (o.material && o.material.name || 'body').replace(/\.\d+$/, '') });
+    });
+    return { gun, mag, ao };
+  }).catch((e) => { console.warn('weapon model failed, using built-in', id, e); glbCache[id] = null; return null; });
+  return glbCache[id];
+}
 
 const D = Math.PI / 180;
 
@@ -151,7 +179,8 @@ export class GunView {
     this.r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
     this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
     this.r.outputColorSpace = THREE.SRGBColorSpace; this.r.localClippingEnabled = true;
-    this.clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0); // world space: hides what sits behind the optic when aiming this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.0;
+    this.clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0); // world space: hides what sits behind the optic when aiming
+    this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.0;
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(56, 16 / 9, 0.01, 10);
     const pm = new THREE.PMREMGenerator(this.r); this.scene.environment = pm.fromScene(envScene(), 0.02).texture; pm.dispose();
@@ -188,13 +217,25 @@ export class GunView {
   setWeapon(id, camo) {
     if (this.weapon === id && this.camo === camo) return;
     this.weapon = id; this.camo = camo;
-    if (this.cur) { this.root.remove(this.cur.group); this.cur.group.traverse((o) => o.geometry && o.geometry.dispose()); }
+    if (this.cur) { this.root.remove(this.cur.group); if (!this.cur.hi) this.cur.group.traverse((o) => o.geometry && o.geometry.dispose()); }
     this.mats = this.makeMats(camo);
     for (const m of Object.values(this.mats)) m.clippingPlanes = [this.clip];
     const md = buildModel(id); if (!md) { this.cur = null; return; }
     const g = new THREE.Group(), inner = new THREE.Group(), magG = new THREE.Group();
-    for (const p of md.parts) inner.add(new THREE.Mesh(p.g, this.mats[p.m] || this.mats.body));
-    for (const p of md.mag) magG.add(new THREE.Mesh(p.g, this.mats[p.m] || this.mats.body));
+    const hi = this.glb && this.glb[id];
+    if (hi) {
+      // the Blender model: same materials (so finishes still apply) plus its baked crevice shadows
+      const mats = {};
+      const matFor = (k) => mats[k] || (mats[k] = (() => { const m = (this.mats[k] || this.mats.body).clone(); if (hi.ao) { m.aoMap = hi.ao; m.aoMapIntensity = 1; } m.clippingPlanes = [this.clip]; return m; })());
+      for (const p of hi.gun) inner.add(new THREE.Mesh(p.g, matFor(p.m)));
+      for (const p of hi.mag) magG.add(new THREE.Mesh(p.g, matFor(p.m)));
+      this.hiMats = mats;
+    } else {
+      for (const p of md.parts) inner.add(new THREE.Mesh(p.g, this.mats[p.m] || this.mats.body));
+      for (const p of md.mag) magG.add(new THREE.Mesh(p.g, this.mats[p.m] || this.mats.body));
+      const pending = loadGLB(id);
+      if (pending) pending.then((res) => { if (!res) return; (this.glb || (this.glb = {}))[id] = res; if (this.weapon === id) { this.weapon = null; this.setWeapon(id, this.camo); this.state.swap = 0; } });
+    }
     inner.add(magG);
     // optic glass + reticle
     if (md.optic === 'dot') {
@@ -210,7 +251,7 @@ export class GunView {
     this.flash.position.set(0, md.muzzle.v - md.sight.v, -(md.muzzle.u - md.sight.u + 0.12) - 0.03);
     g.add(this.flash);
     this.root.add(g);
-    this.cur = { group: g, inner, mag: magG, md };
+    this.cur = { group: g, inner, mag: magG, md, hi: !!hi };
     this.state.swap = 1;
   }
   setShow(v) { this.visible = v; this.canvas.style.visibility = v ? 'visible' : 'hidden'; }
